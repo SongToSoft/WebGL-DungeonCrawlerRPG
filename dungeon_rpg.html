@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>WebGL 3D Isometric Dungeon RPG</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #111;
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            user-select: none;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        #char-creation {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 15, 20, 0.95);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            z-index: 10;
+        }
+        .panel {
+            background: #22252a;
+            padding: 30px;
+            border-radius: 10px;
+            border: 1px solid #444;
+            width: 350px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+        }
+        h1, h2 { margin-top: 0; text-align: center; color: #f39c12; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; color: #ccc; }
+        select, button {
+            width: 100%;
+            padding: 10px;
+            background: #333842;
+            color: white;
+            border: 1px solid #555;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        button {
+            background: #e67e22;
+            border: none;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 10px;
+            transition: background 0.2s;
+        }
+        button:hover { background: #d35400; }
+
+        #hud { display: none; padding: 20px; }
+        .hud-top { display: flex; justify-content: space-between; }
+        .stats-box {
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #444;
+            min-width: 220px;
+        }
+        .bar-container {
+            width: 100%; height: 15px;
+            background: #333;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 5px 0 10px 0;
+        }
+        #hp-bar { width: 100%; height: 100%; background: #e74c3c; transition: width 0.2s; }
+        #xp-bar { width: 0%; height: 100%; background: #3498db; transition: width 0.2s; }
+        
+        #log {
+            position: absolute;
+            bottom: 20px; left: 20px;
+            width: 350px; height: 150px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid #333;
+            border-radius: 8px;
+            padding: 10px;
+            overflow-y: auto;
+            font-size: 13px;
+            display: flex;
+            flex-direction: column-reverse;
+        }
+        .log-msg { margin: 2px 0; }
+        .controls-hint {
+            position: absolute;
+            bottom: 20px; right: 20px;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-size: 13px;
+            color: #aaa;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="char-creation">
+        <div class="panel">
+            <h2>Создание героя</h2>
+            <div class="form-group">
+                <label>Пол:</label>
+                <select id="gender">
+                    <option value="male">Мужской</option>
+                    <option value="female">Женский</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Раса:</label>
+                <select id="race">
+                    <option value="human">Человек (Сбалансированный)</option>
+                    <option value="elf">Эльф (+Скорость и урон)</option>
+                    <option value="dwarf">Дварф (+Здоровье и броня)</option>
+                    <option value="orc">Орк (++Урон, -Скорость)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Класс:</label>
+                <select id="pclass">
+                    <option value="warrior">Воин (Ближний бой, много HP)</option>
+                    <option value="mage">Маг (Дальняя атака огнем)</option>
+                    <option value="rogue">Разбойник (Быстрые атаки)</option>
+                </select>
+            </div>
+            <button onclick="startGame()">Спуститься в подземелье</button>
+        </div>
+    </div>
+
+    <div id="ui-layer">
+        <div id="hud">
+            <div class="hud-top">
+                <div class="stats-box">
+                    <div id="char-title" style="font-weight: bold; color: #f39c12; margin-bottom: 5px;">Герой</div>
+                    <div>Здоровье: <span id="hp-text">100/100</span></div>
+                    <div class="bar-container"><div id="hp-bar"></div></div>
+                    <div>Уровень: <span id="lvl-text">1</span> (Опыт: <span id="xp-text">0/50</span>)</div>
+                    <div class="bar-container"><div id="xp-bar"></div></div>
+                    <div>Атака: <span id="atk-text">10</span></div>
+                </div>
+                <div class="stats-box" style="text-align: right;">
+                    <h2 style="margin:0;">Этаж: <span id="floor-text">1</span></h2>
+                    <div style="font-size: 13px; color: #aaa; margin-top: 5px;">Найдите синий портал,<br>чтобы спуститься ниже</div>
+                </div>
+            </div>
+            <div id="log"></div>
+            <div class="controls-hint">
+                <b>WASD / Стрелки</b> — Движение<br>
+                <b>Пробел / ЛКМ</b> — Атака<br>
+                <b>E</b> — Спуститься в портал
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let scene, camera, renderer;
+        let playerMesh, swordMesh, portalMesh;
+        let walls = [], enemies = [], projectiles = [];
+        let keys = {};
+        let isGameRunning = false;
+        let lastAttackTime = 0;
+
+        const TILE_SIZE = 2;
+        const MAP_SIZE = 22;
+        let dungeonMap = [];
+
+        let playerStats = {
+            gender: '', race: '', pclass: '',
+            hp: 100, maxHp: 100,
+            atk: 15, speed: 0.12,
+            attackCooldown: 500, isRanged: false,
+            level: 1, xp: 0, nextXp: 50,
+            floor: 1
+        };
+
+        function initThree() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a0e);
+            scene.fog = new THREE.Fog(0x0a0a0e, 15, 45);
+
+            const aspect = window.innerWidth / window.innerHeight;
+            const d = 14;
+            camera = new THREE.OrthographicCamera(-d * aspect, d * aspect, d, -d, 1, 1000);
+            camera.position.set(20, 20, 20);
+            camera.lookAt(scene.position);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            const ambientLight = new THREE.AmbientLight(0x404050, 0.8);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffeedd, 0.8);
+            dirLight.position.set(15, 30, 10);
+            dirLight.castShadow = true;
+            scene.add(dirLight);
+
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('keydown', e => {
+                keys[e.code] = true;
+                if (e.code === 'Space') playerAttack();
+                if (e.code === 'KeyE') checkPortal();
+            });
+            window.addEventListener('keyup', e => keys[e.code] = false);
+            window.addEventListener('mousedown', (e) => {
+                if (isGameRunning && e.button === 0) playerAttack();
+            });
+        }
+
+        function startGame() {
+            playerStats.gender = document.getElementById('gender').value;
+            playerStats.race = document.getElementById('race').value;
+            playerStats.pclass = document.getElementById('pclass').value;
+
+            let skinColor = 0xffccaa;
+            if (playerStats.race === 'elf') { playerStats.speed += 0.03; playerStats.atk += 3; skinColor = 0xffe4c4; }
+            if (playerStats.race === 'dwarf') { playerStats.maxHp += 40; skinColor = 0xe0ac69; }
+            if (playerStats.race === 'orc') { playerStats.atk += 8; playerStats.speed -= 0.02; skinColor = 0x558b2f; }
+
+            let armorColor = 0x888888;
+            if (playerStats.pclass === 'warrior') { playerStats.maxHp += 30; playerStats.atk += 5; armorColor = 0x95a5a6; }
+            if (playerStats.pclass === 'mage') { playerStats.isRanged = true; playerStats.atk += 4; armorColor = 0x2980b9; }
+            if (playerStats.pclass === 'rogue') { playerStats.attackCooldown = 300; playerStats.speed += 0.03; armorColor = 0x27ae60; }
+
+            playerStats.hp = playerStats.maxHp;
+
+            document.getElementById('char-creation').style.display = 'none';
+            document.getElementById('hud').style.display = 'block';
+
+            const raceNames = { human: 'Человек', elf: 'Эльф', dwarf: 'Дварф', orc: 'Орк' };
+            const classNames = { warrior: 'Воин', mage: 'Маг', rogue: 'Разбойник' };
+            const genderNames = { male: 'М', female: 'Ж' };
+            document.getElementById('char-title').innerText = `${raceNames[playerStats.race]} (${genderNames[playerStats.gender]}) - ${classNames[playerStats.pclass]}`;
+
+            initThree();
+            createPlayerMesh(skinColor, armorColor);
+            generateDungeon();
+            updateHUD();
+            addLog(`Вы вошли в темное подземелье. Удачи!`);
+
+            isGameRunning = true;
+            animate();
+        }
+
+        function createPlayerMesh(skinColor, armorColor) {
+            playerMesh = new THREE.Group();
+
+            const bodyWidth = playerStats.gender === 'female' ? 0.75 : 0.9;
+            const bodyGeo = new THREE.BoxGeometry(bodyWidth, 1.2, 0.55);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: armorColor });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.position.y = 0.8;
+            body.castShadow = true;
+            playerMesh.add(body);
+
+            const headGeo = new THREE.BoxGeometry(0.6, 0.6, 0.6);
+            const headMat = new THREE.MeshStandardMaterial({ color: skinColor });
+            const head = new THREE.Mesh(headGeo, headMat);
+            head.position.y = 1.7;
+            head.castShadow = true;
+            playerMesh.add(head);
+
+            const weaponGeo = playerStats.isRanged ? new THREE.CylinderGeometry(0.08, 0.08, 1.8) : new THREE.BoxGeometry(0.15, 1.4, 0.15);
+            const weaponMat = new THREE.MeshStandardMaterial({ color: playerStats.isRanged ? 0x8e44ad : 0xecf0f1 });
+            swordMesh = new THREE.Mesh(weaponGeo, weaponMat);
+            swordMesh.position.set(0.6, 1.0, 0.4);
+            swordMesh.rotation.x = Math.PI / 4;
+            playerMesh.add(swordMesh);
+
+            const torch = new THREE.PointLight(0xffaa44, 1.2, 12);
+            torch.position.set(0, 2.5, 0);
+            playerMesh.add(torch);
+
+            scene.add(playerMesh);
+        }
+
+        function generateDungeon() {
+            walls.forEach(w => scene.remove(w));
+            enemies.forEach(e => scene.remove(e.mesh));
+            projectiles.forEach(p => scene.remove(p.mesh));
+            if (portalMesh) scene.remove(portalMesh);
+            walls = [];
+            enemies = [];
+            projectiles = [];
+
+            dungeonMap = Array(MAP_SIZE).fill().map(() => Array(MAP_SIZE).fill(1));
+
+            let x = Math.floor(MAP_SIZE / 2);
+            let z = Math.floor(MAP_SIZE / 2);
+            const startPos = { x, z };
+            let lastPos = { x, z };
+
+            for (let i = 0; i < 180; i++) {
+                dungeonMap[z][x] = 0;
+                if (x + 1 < MAP_SIZE - 1) dungeonMap[z][x + 1] = 0;
+                if (z + 1 < MAP_SIZE - 1) dungeonMap[z + 1][x] = 0;
+
+                const dir = Math.floor(Math.random() * 4);
+                if (dir === 0 && z > 2) z--;
+                else if (dir === 1 && z < MAP_SIZE - 3) z++;
+                else if (dir === 2 && x > 2) x--;
+                else if (dir === 3 && x < MAP_SIZE - 3) x++;
+                lastPos = { x, z };
+            }
+
+            const floorGeo = new THREE.PlaneGeometry(MAP_SIZE * TILE_SIZE, MAP_SIZE * TILE_SIZE);
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0x222228 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.set((MAP_SIZE * TILE_SIZE) / 2 - TILE_SIZE / 2, 0, (MAP_SIZE * TILE_SIZE) / 2 - TILE_SIZE / 2);
+            floor.receiveShadow = true;
+            scene.add(floor);
+            walls.push(floor);
+
+            const wallGeo = new THREE.BoxGeometry(TILE_SIZE, 2.5, TILE_SIZE);
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0x3b3e47 });
+
+            for (let r = 0; r < MAP_SIZE; r++) {
+                for (let c = 0; c < MAP_SIZE; c++) {
+                    if (dungeonMap[r][c] === 1) {
+                        const wall = new THREE.Mesh(wallGeo, wallMat);
+                        wall.position.set(c * TILE_SIZE, 1.25, r * TILE_SIZE);
+                        wall.castShadow = true;
+                        wall.receiveShadow = true;
+                        scene.add(wall);
+                        walls.push(wall);
+                    } else if ((r !== startPos.z || c !== startPos.x) && (r !== lastPos.z || c !== lastPos.x)) {
+                        if (Math.random() < 0.08 + (playerStats.floor * 0.01)) {
+                            spawnEnemy(c * TILE_SIZE, r * TILE_SIZE);
+                        }
+                    }
+                }
+            }
+
+            playerMesh.position.set(startPos.x * TILE_SIZE, 0, startPos.z * TILE_SIZE);
+
+            const portalGeo = new THREE.CylinderGeometry(0.8, 0.8, 0.2, 16);
+            const portalMat = new THREE.MeshBasicMaterial({ color: 0x00ffff });
+            portalMesh = new THREE.Mesh(portalGeo, portalMat);
+            portalMesh.position.set(lastPos.x * TILE_SIZE, 0.1, lastPos.z * TILE_SIZE);
+
+            const portalLight = new THREE.PointLight(0x00ffff, 1.5, 6);
+            portalLight.position.set(0, 1, 0);
+            portalMesh.add(portalLight);
+            scene.add(portalMesh);
+        }
+
+        function spawnEnemy(x, z) {
+            const types = [
+                { name: 'Гоблин', color: 0x2ecc71, scale: 0.8, hp: 30, atk: 6, xp: 15 },
+                { name: 'Скелет', color: 0xecf0f1, scale: 1.0, hp: 45, atk: 10, xp: 25 },
+                { name: 'Огр', color: 0xc0392b, scale: 1.4, hp: 80, atk: 16, xp: 45 }
+            ];
+            const typeIndex = Math.min(types.length - 1, Math.floor(Math.random() * (1 + playerStats.floor * 0.5)));
+            const base = types[typeIndex];
+            const mult = 1 + (playerStats.floor - 1) * 0.2;
+
+            const geo = new THREE.BoxGeometry(0.9 * base.scale, 1.4 * base.scale, 0.9 * base.scale);
+            const mat = new THREE.MeshStandardMaterial({ color: base.color });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(x, 0.7 * base.scale, z);
+            mesh.castShadow = true;
+            scene.add(mesh);
+
+            enemies.push({
+                mesh: mesh,
+                name: base.name,
+                hp: Math.floor(base.hp * mult),
+                maxHp: Math.floor(base.hp * mult),
+                atk: Math.floor(base.atk * mult),
+                xp: Math.floor(base.xp * mult),
+                lastHit: 0
+            });
+        }
+
+        function playerAttack() {
+            const now = Date.now();
+            if (now - lastAttackTime < playerStats.attackCooldown) return;
+            lastAttackTime = now;
+
+            swordMesh.rotation.x = Math.PI / 1.2;
+            setTimeout(() => { swordMesh.rotation.x = Math.PI / 4; }, 150);
+
+            if (playerStats.isRanged) {
+                const projGeo = new THREE.SphereGeometry(0.25, 8, 8);
+                const projMat = new THREE.MeshBasicMaterial({ color: 0xff5500 });
+                const proj = new THREE.Mesh(projGeo, projMat);
+                proj.position.copy(playerMesh.position);
+                proj.position.y = 1.0;
+
+                const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(playerMesh.quaternion);
+                scene.add(proj);
+                projectiles.push({ mesh: proj, dir: dir, life: 60 });
+            } else {
+                for (let i = enemies.length - 1; i >= 0; i--) {
+                    const enemy = enemies[i];
+                    const dist = playerMesh.position.distanceTo(enemy.mesh.position);
+                    if (dist < 2.5) {
+                        damageEnemy(enemy, i, playerStats.atk);
+                    }
+                }
+            }
+        }
+
+        function damageEnemy(enemy, index, dmg) {
+            enemy.hp -= dmg;
+            enemy.mesh.material.emissive.setHex(0xff0000);
+            setTimeout(() => { if (enemy.mesh) enemy.mesh.material.emissive.setHex(0x000000); }, 100);
+
+            if (enemy.hp <= 0) {
+                addLog(`Вы победили: ${enemy.name} (+${enemy.xp} опыта)`);
+                scene.remove(enemy.mesh);
+                enemies.splice(index, 1);
+                gainXP(enemy.xp);
+            }
+        }
+
+        function gainXP(amount) {
+            playerStats.xp += amount;
+            if (playerStats.xp >= playerStats.nextXp) {
+                playerStats.level++;
+                playerStats.xp -= playerStats.nextXp;
+                playerStats.nextXp = Math.floor(playerStats.nextXp * 1.5);
+                playerStats.maxHp += 20;
+                playerStats.hp = playerStats.maxHp;
+                playerStats.atk += 4;
+                addLog(`<span style="color:#f1c40f">Новый уровень ${playerStats.level}! Здоровье восстановлено, характеристики выросли.</span>`);
+            }
+            updateHUD();
+        }
+
+        function checkPortal() {
+            if (playerMesh.position.distanceTo(portalMesh.position) < 2.0) {
+                playerStats.floor++;
+                playerStats.hp = Math.min(playerStats.maxHp, playerStats.hp + 25);
+                addLog(`<span style="color:#00ffff">Вы спустились на ${playerStats.floor}-й этаж подземелья!</span>`);
+                generateDungeon();
+                updateHUD();
+            }
+        }
+
+        function canMoveTo(newX, newZ) {
+            const gridX = Math.round(newX / TILE_SIZE);
+            const gridZ = Math.round(newZ / TILE_SIZE);
+            if (gridZ < 0 || gridZ >= MAP_SIZE || gridX < 0 || gridX >= MAP_SIZE) return false;
+            return dungeonMap[gridZ][gridX] === 0;
+        }
+
+        function animate() {
+            if (!isGameRunning) return;
+            requestAnimationFrame(animate);
+
+            let moveX = 0, moveZ = 0;
+            if (keys['KeyW'] || keys['ArrowUp']) { moveX -= 1; moveZ -= 1; }
+            if (keys['KeyS'] || keys['ArrowDown']) { moveX += 1; moveZ += 1; }
+            if (keys['KeyA'] || keys['ArrowLeft']) { moveX -= 1; moveZ += 1; }
+            if (keys['KeyD'] || keys['ArrowRight']) { moveX += 1; moveZ -= 1; }
+
+            if (moveX !== 0 || moveZ !== 0) {
+                const length = Math.hypot(moveX, moveZ);
+                moveX = (moveX / length) * playerStats.speed;
+                moveZ = (moveZ / length) * playerStats.speed;
+
+                if (canMoveTo(playerMesh.position.x + moveX, playerMesh.position.z)) {
+                    playerMesh.position.x += moveX;
+                }
+                if (canMoveTo(playerMesh.position.x, playerMesh.position.z + moveZ)) {
+                    playerMesh.position.z += moveZ;
+                }
+
+                playerMesh.rotation.y = Math.atan2(moveX, moveZ);
+            }
+
+            camera.position.x = playerMesh.position.x + 20;
+            camera.position.z = playerMesh.position.z + 20;
+            camera.lookAt(playerMesh.position);
+
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const p = projectiles[i];
+                p.mesh.position.addScaledVector(p.dir, 0.35);
+                p.life--;
+
+                let hit = false;
+                for (let j = enemies.length - 1; j >= 0; j--) {
+                    if (p.mesh.position.distanceTo(enemies[j].mesh.position) < 1.2) {
+                        damageEnemy(enemies[j], j, playerStats.atk);
+                        hit = true;
+                        break;
+                    }
+                }
+
+                if (hit || p.life <= 0 || !canMoveTo(p.mesh.position.x, p.mesh.position.z)) {
+                    scene.remove(p.mesh);
+                    projectiles.splice(i, 1);
+                }
+            }
+
+            const now = Date.now();
+            enemies.forEach(enemy => {
+                const dist = enemy.mesh.position.distanceTo(playerMesh.position);
+                if (dist < 10 && dist > 1.3) {
+                    const dir = new THREE.Vector3().subVectors(playerMesh.position, enemy.mesh.position).normalize();
+                    const nextX = enemy.mesh.position.x + dir.x * 0.05;
+                    const nextZ = enemy.mesh.position.z + dir.z * 0.05;
+                    if (canMoveTo(nextX, nextZ)) {
+                        enemy.mesh.position.x = nextX;
+                        enemy.mesh.position.z = nextZ;
+                        enemy.mesh.lookAt(playerMesh.position);
+                    }
+                } else if (dist <= 1.5 && now - enemy.lastHit > 1200) {
+                    enemy.lastHit = now;
+                    playerStats.hp -= enemy.atk;
+                    addLog(`<span style="color:#e74c3c">${enemy.name} нанес вам ${enemy.atk} урона!</span>`);
+                    updateHUD();
+
+                    if (playerStats.hp <= 0) {
+                        isGameRunning = false;
+                        alert(`Вы погибли на ${playerStats.floor}-м этаже! Обновите страницу, чтобы начать заново.`);
+                    }
+                }
+            });
+
+            if (portalMesh) portalMesh.rotation.y += 0.03;
+
+            renderer.render(scene, camera);
+        }
+
+        function updateHUD() {
+            document.getElementById('hp-text').innerText = `${Math.max(0, playerStats.hp)}/${playerStats.maxHp}`;
+            document.getElementById('hp-bar').style.width = `${Math.max(0, (playerStats.hp / playerStats.maxHp) * 100)}%`;
+
+            document.getElementById('lvl-text').innerText = playerStats.level;
+            document.getElementById('xp-text').innerText = `${playerStats.xp}/${playerStats.nextXp}`;
+            document.getElementById('xp-bar').style.width = `${(playerStats.xp / playerStats.nextXp) * 100}%`;
+
+            document.getElementById('atk-text').innerText = playerStats.atk;
+            document.getElementById('floor-text').innerText = playerStats.floor;
+        }
+
+        function addLog(htmlText) {
+            const log = document.getElementById('log');
+            const div = document.createElement('div');
+            div.className = 'log-msg';
+            div.innerHTML = htmlText;
+            log.prepend(div);
+        }
+
+        function onWindowResize() {
+            const aspect = window.innerWidth / window.innerHeight;
+            const d = 14;
+            camera.left = -d * aspect;
+            camera.right = d * aspect;
+            camera.top = d;
+            camera.bottom = -d;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+    </script>
+</body>
+</html>
